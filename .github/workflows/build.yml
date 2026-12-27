@@ -16,14 +16,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y zip unzip autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
-          pip install buildozer "cython<3.1" setuptools
+          pip install buildozer "cython==0.29.36" setuptools
       - name: Siapkan Android SDK
         run: |
           sudo mkdir -p $ANDROID_HOME/tools/bin
           sudo ln -sf $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager $ANDROID_HOME/tools/bin/sdkmanager
           yes | $ANDROID_HOME/tools/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME\nandroid.skip_update = True" buildozer.spec
-          cat buildozer.spec
+          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME\nandroid.skip_update = True\np4a.branch = v2024.01.21\nandroid.ndk = 25b" buildozer.spec
       - name: Build
         run: buildozer android debug
       - uses: actions/upload-artifact@v4
