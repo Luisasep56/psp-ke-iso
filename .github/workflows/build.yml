@@ -17,8 +17,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y zip unzip autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
           pip install buildozer "cython<3.1" setuptools
+      - name: Siapkan Android SDK
+        run: |
+          sudo mkdir -p $ANDROID_HOME/tools/bin
+          sudo ln -sf $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager $ANDROID_HOME/tools/bin/sdkmanager
+          yes | $ANDROID_HOME/tools/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
       - name: Build
-        run: buildozer android debug
+        run: |
+          export APP_ANDROID_SDK_PATH=$ANDROID_HOME
+          export APP_ANDROID_SKIP_UPDATE=1
+          buildozer android debug
       - uses: actions/upload-artifact@v4
         with:
           name: apk
