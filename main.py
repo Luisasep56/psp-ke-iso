@@ -1,3 +1,4 @@
+import json
 import os, re, struct, shutil, threading
 
 BASE = "/storage/emulated/0"
@@ -119,6 +120,47 @@ def rapikan(nama):
         nama = nama[:-4]
     return nama.strip(" .")
 
+def cek_iso(folder, iso):
+    with open(iso, "rb") as f:
+        f.seek(16 * 2048)
+        pvd = f.read(2048)
+        if pvd[1:6] != b"CD001":
+            raise ValueError("Header ISO rusak")
+        def angka(r, at):
+            return struct.unpack_from("<I", r, at)[0]
+        def periksa(path, lba, size):
+            f.seek(lba * 2048)
+            data = f.read(size)
+            isi, pos = {}, 0
+            while pos < len(data):
+                n = data[pos]
+                if not n:
+                    pos = (pos // 2048 + 1) * 2048
+                    continue
+                r = data[pos:pos + n]
+                pos += n
+                nama = r[33:33 + r[32]]
+                if nama not in (b"\0", b"\1"):
+                    isi[nama.decode("ascii")] = (angka(r, 2), angka(r, 10), r[25] & 2)
+            if set(isi) != set(os.listdir(path)):
+                raise ValueError("Daftar file berbeda di " + path)
+            for nama, (l, sz, map_) in isi.items():
+                asli = os.path.join(path, nama)
+                if map_:
+                    periksa(asli, l, sz)
+                    continue
+                if os.path.getsize(asli) != sz:
+                    raise ValueError("Ukuran berbeda: " + nama)
+                f.seek(l * 2048)
+                sisa = sz
+                with open(asli, "rb") as a:
+                    while sisa:
+                        x = a.read(min(sisa, 1 << 20))
+                        if not x or f.read(len(x)) != x:
+                            raise ValueError("Isi berbeda: " + nama)
+                        sisa -= len(x)
+        periksa(folder, angka(pvd, 158), angka(pvd, 166))
+
 def kerja(folder, nama):
     out = os.path.join(DST, nama + ".iso")
     tmp = out + ".tmp"
@@ -138,6 +180,9 @@ def kerja(folder, nama):
         threading.Thread(target=pantau, daemon=True).start()
         os.makedirs(DST, exist_ok=True)
         buat_iso(folder, tmp)
+        selesai.set()
+        job["cek"] = True
+        cek_iso(folder, tmp)
         os.replace(tmp, out)
         job["pesan"] = "ISO selesai dibuat:\n" + out
     except Exception as e:
@@ -147,6 +192,34 @@ def kerja(folder, nama):
     finally:
         selesai.set()
         job["jalan"] = False
+
+def info_game(p):
+    g = {"judul": os.path.basename(p), "id": "ID tidak ada", "byte": 0}
+    try:
+        with open(os.path.join(p, "PSP_GAME", "PARAM.SFO"), "rb") as f:
+            d = f.read(65536)
+        magic, _, kunci, data, n = struct.unpack_from("<4sIIII", d)
+        if magic == b"\0PSF":
+            for i in range(n):
+                k, _, panjang, _, off = struct.unpack_from("<HHIII", d, 20 + 16 * i)
+                nama = d[kunci + k:d.index(b"\0", kunci + k)]
+                if nama in (b"TITLE", b"DISC_ID"):
+                    v = d[data + off:data + off + panjang].split(b"\0")[0]
+                    v = " ".join(v.decode("utf-8", "replace").split())
+                    if v:
+                        g["judul" if nama == b"TITLE" else "id"] = v
+    except (OSError, ValueError, struct.error):
+        pass
+    for r, _, fs in os.walk(p):
+        for f in fs:
+            try:
+                g["byte"] += os.path.getsize(os.path.join(r, f))
+            except OSError:
+                pass
+    return g
+
+def ukuran(b):
+    return f"{b / 1024**3:.2f} GB" if b >= 1024**3 else f"{b / 1024**2:.0f} MB"
 
 from kivy.app import App
 from kivy.core.window import Window
@@ -274,6 +347,18 @@ class PspApp(App):
     def build(self):
         Window.softinput_mode = "below_target"
         self.now = BASE
+        self.tujuan = DST
+        try:
+            with open(os.path.join(self.user_data_dir, "setelan.json")) as f:
+                d = json.load(f)
+            if os.path.isdir(d.get("folder", "")):
+                self.now = d["folder"]
+            if os.path.isdir(d.get("tujuan", "")):
+                self.tujuan = d["tujuan"]
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.pilih_tujuan = False
+        self.terpilih = {}
         akar = BoxLayout(orientation="vertical")
         atas = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(4))
         atas.add_widget(tombol("Kembali", self.kembali))
@@ -287,11 +372,34 @@ class PspApp(App):
         self.daftar.bind(minimum_height=self.daftar.setter("height"))
         self.gulir.add_widget(self.daftar)
         akar.add_widget(self.gulir)
-        self.status = teks("Ketuk folder bertanda [GAME]", size_hint_y=None, height=dp(90))
+        self.status = teks("", size_hint_y=None, height=dp(72))
         akar.add_widget(self.status)
-        # dibuka setelah layar utama terpasang, supaya pop-up berada di atasnya
-        Clock.schedule_once(lambda dt: self.buka(BASE), 0)
+        bawah = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(4))
+        self.btn_tujuan = tombol("Ubah tujuan", self.ubah_tujuan)
+        self.btn_buat = tombol("Buat ISO (0)", self.buat, (.12, .45, .2, 1))
+        bawah.add_widget(self.btn_tujuan)
+        bawah.add_widget(self.btn_buat)
+        akar.add_widget(bawah)
+        self.segarkan()
+        Clock.schedule_once(lambda dt: self.buka(self.now), 0)
         return akar
+
+    def simpan(self):
+        try:
+            with open(os.path.join(self.user_data_dir, "setelan.json"), "w") as f:
+                json.dump({"folder": self.now, "tujuan": self.tujuan}, f)
+        except OSError:
+            pass
+
+    def segarkan(self):
+        if self.pilih_tujuan:
+            self.btn_tujuan.text = "Batal"
+            self.btn_buat.text = "Simpan di sini"
+            self.status.text = "Buka folder tujuan, lalu tekan Simpan di sini"
+        else:
+            self.btn_tujuan.text = "Ubah tujuan"
+            self.btn_buat.text = f"Buat ISO ({len(self.terpilih)})"
+            self.status.text = "Ketuk game untuk memilih.\nSimpan ke: " + self.tujuan
 
     def buka(self, p):
         self.now = p
@@ -310,15 +418,39 @@ class PspApp(App):
             isi = []
             dialog("Tidak bisa dibuka", str(e))
         for n in isi:
-            x = os.path.join(p, n)
-            game = adalah_game(x)
-            b = tombol(("[GAME]  " if game else "") + n, lambda x=x: self.pilih(x),
-                       (.12, .35, .16, 1) if game else (.15, .16, .17, 1),
-                       size_hint_y=None, height=dp(56), halign="left", valign="middle",
-                       shorten=True)
-            b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - dp(24), v[1])))
-            self.daftar.add_widget(b)
+            self.daftar.add_widget(self.baris(os.path.join(p, n), n))
         self.gulir.scroll_y = 1
+
+    def baris(self, x, n):
+        label, warna, tinggi = n, (.15, .16, .17, 1), dp(56)
+        if not self.pilih_tujuan and adalah_game(x):
+            g = info_game(x)
+            dipilih = x in self.terpilih
+            label = (("[v] " if dipilih else "[  ] ") + g["judul"]
+                     + f"\n{g['id']}  |  {ukuran(g['byte'])}  |  {n}")
+            warna = (.1, .55, .25, 1) if dipilih else (.12, .3, .16, 1)
+            tinggi = dp(76)
+        b = tombol(label, lambda: self.pilih(x), warna, size_hint_y=None,
+                   height=tinggi, halign="left", valign="middle",
+                   shorten=True, shorten_from="right", split_str=" ")
+        b.shorten = "\n" not in label
+        b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - dp(24), v[1])))
+        return b
+
+    def pilih(self, p):
+        if job["jalan"]:
+            dialog("Tunggu", "Masih membuat ISO")
+        elif not self.pilih_tujuan and adalah_game(p):
+            if p in self.terpilih:
+                del self.terpilih[p]
+            else:
+                self.terpilih[p] = info_game(p)
+            posisi = self.gulir.scroll_y
+            self.buka(self.now)
+            self.gulir.scroll_y = posisi
+            self.segarkan()
+        else:
+            self.buka(p)
 
     def kembali(self):
         if self.now not in [BASE] + cari_sd():
@@ -331,28 +463,85 @@ class PspApp(App):
         else:
             dialog("SD Card", "SD card tidak terdeteksi")
 
-    def pilih(self, p):
-        if not adalah_game(p):
-            self.buka(p)
-        elif job["jalan"]:
-            dialog("Tunggu", "Masih membuat ISO")
-        else:
-            dialog_nama(os.path.basename(p), lambda nama: self.mulai(p, nama))
+    def ubah_tujuan(self):
+        if job["jalan"]:
+            return
+        self.pilih_tujuan = not self.pilih_tujuan
+        self.segarkan()
+        self.buka(self.now)
 
-    def mulai(self, p, nama):
-        job.update(jalan=True, persen=0, pesan="")
-        threading.Thread(target=kerja, args=(p, nama)).start()
+    def buat(self):
+        if job["jalan"]:
+            return
+        if self.pilih_tujuan:
+            if not os.access(self.now, os.W_OK):
+                dialog("Tidak bisa", "Folder ini tidak bisa ditulisi")
+                return
+            self.tujuan = self.now
+            self.simpan()
+            self.ubah_tujuan()
+        elif not self.terpilih:
+            dialog("Belum ada", "Ketuk dulu game yang mau di-convert")
+        elif len(self.terpilih) == 1:
+            p, g = next(iter(self.terpilih.items()))
+            dialog_nama(rapikan(g["judul"]) or os.path.basename(p),
+                        lambda nama: self.mulai([(p, nama)]))
+        else:
+            antre, dipakai = [], set()
+            for p, g in self.terpilih.items():
+                nama = rapikan(g["judul"]) or os.path.basename(p)
+                dasar, k = nama, 2
+                while nama.lower() in dipakai:
+                    nama, k = f"{dasar} ({k})", k + 1
+                dipakai.add(nama.lower())
+                antre.append((p, nama))
+            dialog("Buat ISO?", f"{len(antre)} game akan di-convert satu per satu, "
+                   "nama ISO mengikuti judul game.", lambda: self.mulai(antre))
+
+    def mulai(self, antre):
+        global DST
+        perlu = sum(self.terpilih[p]["byte"] for p, _ in antre) + 20 * 1024 * 1024
+        try:
+            os.makedirs(self.tujuan, exist_ok=True)
+            kosong = shutil.disk_usage(self.tujuan).free
+        except OSError as e:
+            dialog("Tujuan bermasalah", str(e))
+            return
+        if kosong < perlu:
+            dialog("Ruang tidak cukup",
+                   f"Perlu sekitar {ukuran(perlu)}, tersisa {ukuran(kosong)}.")
+            return
+        DST = self.tujuan
+        self.antre, self.total, self.hasil = list(antre), len(antre), []
+        self.lanjut()
         Clock.schedule_interval(self.cek, 0.5)
+
+    def lanjut(self):
+        job.update(jalan=True, persen=0, pesan="", cek=False)
+        threading.Thread(target=kerja, args=self.antre.pop(0)).start()
 
     def cek(self, dt):
         if job["jalan"]:
-            self.status.text = f"Membuat ISO... {job['persen']}% (jangan ditutup)"
+            ke = self.total - len(self.antre)
+            tahap = "memeriksa hasil..." if job.get("cek") else f"{job['persen']}%"
+            self.status.text = (f"Game {ke} dari {self.total}: {tahap}\n"
+                                "Jangan ditutup")
             return True
-        self.status.text = job["pesan"]
-        dialog("Status", job["pesan"])
+        self.hasil.append(job["pesan"])
+        if self.antre:
+            self.lanjut()
+            return True
+        self.terpilih = {}
+        self.segarkan()
+        self.buka(self.now)
+        dialog("Selesai", "\n".join(self.hasil))
         return False
 
     def on_pause(self):
+        self.simpan()
         return True
+
+    def on_stop(self):
+        self.simpan()
 
 PspApp().run()
