@@ -289,7 +289,8 @@ class PspApp(App):
         akar.add_widget(self.gulir)
         self.status = teks("Ketuk folder bertanda [GAME]", size_hint_y=None, height=dp(90))
         akar.add_widget(self.status)
-        self.buka(BASE)
+        # dibuka setelah layar utama terpasang, supaya pop-up berada di atasnya
+        Clock.schedule_once(lambda dt: self.buka(BASE), 0)
         return akar
 
     def buka(self, p):
