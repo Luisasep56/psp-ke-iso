@@ -23,8 +23,17 @@ jobs:
           sudo ln -sf $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager $ANDROID_HOME/tools/bin/sdkmanager
           yes | $ANDROID_HOME/tools/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
           sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME\nandroid.skip_update = True\np4a.branch = v2024.01.21\nandroid.ndk = 25b" buildozer.spec
+      - name: Pasang kunci tetap
+        env:
+          KUNCI_APK: ${{ secrets.KUNCI_APK }}
+        run: |
+          test -n "$KUNCI_APK"
+          mkdir -p ~/.android
+          echo "$KUNCI_APK" | base64 -d > ~/.android/debug.keystore
       - name: Build
         run: buildozer android debug
+      - name: Cek tanda tangan
+        run: $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs bin/*.apk | grep -i b4afde9e5c5ea9e2
       - uses: actions/upload-artifact@v4
         with:
           name: apk
