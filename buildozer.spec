@@ -1,10 +1,11 @@
 [app]
-title = folder to iso 
+title = Folder to ISO
 package.name = foldertoiso
 package.domain = org.foldertoiso
 source.dir = .
 source.include_exts = py
-version = 1.1
+version = 1.2
+android.extra_manifest_application_arguments = ./extra.xml
 requirements = python3,kivy,pyjnius,android
 orientation = portrait
 fullscreen = 0

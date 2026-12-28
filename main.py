@@ -203,30 +203,73 @@ def dialog_nama(awal, lanjut):
     baris.add_widget(tombol("Ya", ya))
     p.open()
 
-def minta_izin():
+def sdk():
     from kivy.utils import platform
     if platform != "android":
-        return
+        return 0
     from jnius import autoclass
-    if autoclass("android.os.Build$VERSION").SDK_INT < 30:
+    return autoclass("android.os.Build$VERSION").SDK_INT
+
+def punya_izin():
+    v = sdk()
+    if not v:
+        return True
+    if v >= 30:
+        from jnius import autoclass
+        return autoclass("android.os.Environment").isExternalStorageManager()
+    from android.permissions import check_permission, Permission
+    return check_permission(Permission.WRITE_EXTERNAL_STORAGE)
+
+def buka_pengaturan():
+    from jnius import autoclass
+    Intent = autoclass("android.content.Intent")
+    Uri = autoclass("android.net.Uri")
+    S = autoclass("android.provider.Settings")
+    act = autoclass("org.kivy.android.PythonActivity").mActivity
+    paket = Uri.parse("package:" + act.getPackageName())
+    if sdk() >= 30:
+        coba = [Intent(S.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, paket),
+                Intent(S.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)]
+    else:
+        coba = []
+    coba.append(Intent(S.ACTION_APPLICATION_DETAILS_SETTINGS, paket))
+    for i in coba:
+        try:
+            act.startActivity(i)
+            return
+        except Exception:
+            pass
+
+def minta_izin():
+    if sdk() >= 30:
+        buka_pengaturan()
+    else:
         from android.permissions import request_permissions, Permission
         request_permissions([Permission.READ_EXTERNAL_STORAGE,
                              Permission.WRITE_EXTERNAL_STORAGE])
-    elif not autoclass("android.os.Environment").isExternalStorageManager():
-        Intent = autoclass("android.content.Intent")
-        Uri = autoclass("android.net.Uri")
-        Settings = autoclass("android.provider.Settings")
-        act = autoclass("org.kivy.android.PythonActivity").mActivity
-        act.startActivity(Intent(
-            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            Uri.parse("package:" + act.getPackageName())))
 
 class PspApp(App):
-    def on_start(self):
-        minta_izin()
+    popup_izin = None
 
     def on_resume(self):
         self.buka(self.now)
+
+    def tanya_izin(self):
+        if self.popup_izin:
+            return
+        isi = BoxLayout(orientation="vertical", spacing=dp(8), padding=dp(8))
+        isi.add_widget(teks("Aplikasi perlu izin untuk membaca folder game.\n\n"
+                            "Tekan tombol di bawah, aktifkan izinnya, lalu kembali ke sini."))
+        p = Popup(title="Izin penyimpanan belum aktif", content=isi,
+                  size_hint=(.9, .55), auto_dismiss=False)
+        isi.add_widget(tombol("Izinkan", minta_izin, size_hint_y=None, height=dp(52)))
+        if sdk() < 30:
+            isi.add_widget(tombol("Buka Pengaturan", buka_pengaturan,
+                                  size_hint_y=None, height=dp(52)))
+        isi.add_widget(tombol("Sudah diizinkan", lambda: self.buka(self.now),
+                              size_hint_y=None, height=dp(52)))
+        self.popup_izin = p
+        p.open()
 
     def build(self):
         Window.softinput_mode = "below_target"
@@ -253,6 +296,12 @@ class PspApp(App):
         self.now = p
         self.lokasi.text = p
         self.daftar.clear_widgets()
+        if not punya_izin():
+            self.tanya_izin()
+            return
+        if self.popup_izin:
+            self.popup_izin.dismiss()
+            self.popup_izin = None
         try:
             isi = sorted((n for n in os.listdir(p) if not n.startswith(".")
                           and os.path.isdir(os.path.join(p, n))), key=str.lower)
