@@ -226,6 +226,7 @@ from kivy.core.window import Window
 from kivy.uix.textinput import TextInput
 from kivy.clock import Clock
 from kivy.metrics import dp
+from kivy.graphics import Color, Line, Rectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -257,6 +258,21 @@ def dialog(judul, pesan, ya=None):
     else:
         baris.add_widget(tombol("OK", p.dismiss))
     p.open()
+
+def gambar_kotak(w, dicentang):
+    s = dp(30)
+    x, y = w.right - s - dp(16), w.center_y - s / 2
+    w.canvas.after.clear()
+    with w.canvas.after:
+        if dicentang:
+            Color(1, 1, 1, 1)
+            Rectangle(pos=(x, y), size=(s, s))
+            Color(.05, .5, .2, 1)
+            Line(points=[x + s * .18, y + s * .52, x + s * .42, y + s * .26,
+                         x + s * .82, y + s * .74], width=dp(2.5))
+        else:
+            Color(1, 1, 1, 1)
+            Line(rectangle=(x, y, s, s), width=dp(1.5))
 
 def dialog_nama(awal, lanjut):
     isi = BoxLayout(orientation="vertical", spacing=dp(8), padding=dp(8))
@@ -426,15 +442,24 @@ class PspApp(App):
         if not self.pilih_tujuan and adalah_game(x):
             g = info_game(x)
             dipilih = x in self.terpilih
-            label = (("[v] " if dipilih else "[  ] ") + g["judul"]
+            label = (g["judul"]
                      + f"\n{g['id']}  |  {ukuran(g['byte'])}  |  {n}")
             warna = (.1, .55, .25, 1) if dipilih else (.12, .3, .16, 1)
-            tinggi = dp(76)
+            tinggi = dp(92)
         b = tombol(label, lambda: self.pilih(x), warna, size_hint_y=None,
                    height=tinggi, halign="left", valign="middle",
                    shorten=True, shorten_from="right", split_str=" ")
         b.shorten = "\n" not in label
-        b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - dp(24), v[1])))
+        kotak = not self.pilih_tujuan and "\n" in label
+        kanan = dp(72) if kotak else dp(24)
+        b.padding = (dp(12), 0)
+        b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - kanan, v[1])))
+        if kotak:
+            # teks tetap di kiri supaya tidak menabrak kotak centang
+            b.halign = "left"
+            b.bind(size=lambda w, v: setattr(w, "padding", (dp(12), 0, dp(60), 0)),
+                   pos=lambda w, v: gambar_kotak(w, x in self.terpilih))
+            b.bind(size=lambda w, v: gambar_kotak(w, x in self.terpilih))
         return b
 
     def pilih(self, p):
