@@ -22,9 +22,13 @@ jobs:
           sudo mkdir -p $ANDROID_HOME/tools/bin
           sudo ln -sf $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager $ANDROID_HOME/tools/bin/sdkmanager
           yes | $ANDROID_HOME/tools/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME\nandroid.skip_update = True\np4a.branch = v2024.01.21\nandroid.ndk = 25b" buildozer.spec
+          echo 'android:requestLegacyExternalStorage="true"' > extra.xml
+          sed -i "/extra_manifest/d" buildozer.spec
+          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME\nandroid.skip_update = True\np4a.branch = v2024.01.21\nandroid.ndk = 25b\nandroid.extra_manifest_application_arguments = $PWD/extra.xml" buildozer.spec
       - name: Build
         run: buildozer android debug
+      - name: Cek izin Android 10
+        run: $ANDROID_HOME/build-tools/34.0.0/aapt dump xmltree bin/*.apk AndroidManifest.xml | grep requestLegacyExternalStorage
       - name: Tanda tangani dengan kunci tetap
         env:
           KUNCI_APK: ${{ secrets.KUNCI_APK }}
