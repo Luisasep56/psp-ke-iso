@@ -263,7 +263,8 @@ class Tombol(Button):
         if self.centang is None:
             return
         s = dp(22)
-        x, y = self.right - s - dp(16), self.center_y - s / 2
+        x = self.x + self.width - s - dp(16)
+        y = self.y + (self.height - s) / 2
         with self.canvas.after:
             if self.centang:
                 Color(*HIJAU)
