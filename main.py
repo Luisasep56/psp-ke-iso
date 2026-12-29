@@ -225,8 +225,9 @@ from kivy.app import App
 from kivy.core.window import Window
 from kivy.uix.textinput import TextInput
 from kivy.clock import Clock
-from kivy.metrics import dp
-from kivy.graphics import Color, Line, Rectangle
+from kivy.metrics import dp, sp
+from kivy.utils import escape_markup
+from kivy.graphics import Color, Line, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -238,8 +239,44 @@ def teks(isi, **kw):
     l.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - dp(16), None)))
     return l
 
-def tombol(isi, aksi, warna=(.2, .29, .37, 1), **kw):
-    b = Button(text=isi, background_normal="", background_color=warna, **kw)
+KARTU = (.11, .13, .17, 1)
+ABU = (.18, .21, .27, 1)
+BIRU = (.23, .45, .95, 1)
+HIJAU = (.10, .68, .42, 1)
+PILIH = (.10, .24, .22, 1)
+
+class Tombol(Button):
+    def __init__(self, warna=ABU, **kw):
+        kw.setdefault("font_size", sp(15))
+        super().__init__(background_normal="", background_down="",
+                         background_color=(0, 0, 0, 0), **kw)
+        self.warna, self.centang = warna, None
+        self.bind(pos=self.gambar, size=self.gambar, state=self.gambar)
+
+    def gambar(self, *_):
+        redup = .75 if self.state == "down" else 1
+        self.canvas.before.clear()
+        with self.canvas.before:
+            Color(*[c * redup for c in self.warna[:3]], 1)
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(12)])
+        self.canvas.after.clear()
+        if self.centang is None:
+            return
+        s = dp(22)
+        x, y = self.right - s - dp(16), self.center_y - s / 2
+        with self.canvas.after:
+            if self.centang:
+                Color(*HIJAU)
+                RoundedRectangle(pos=(x, y), size=(s, s), radius=[dp(6)])
+                Color(1, 1, 1, 1)
+                Line(points=[x + s * .22, y + s * .52, x + s * .43, y + s * .31,
+                             x + s * .78, y + s * .70], width=dp(1.6))
+            else:
+                Color(.55, .60, .70, 1)
+                Line(rounded_rectangle=(x, y, s, s, dp(6)), width=dp(1.2))
+
+def tombol(isi, aksi, warna=ABU, **kw):
+    b = Tombol(text=isi, warna=warna, **kw)
     b.bind(on_release=lambda *_: aksi())
     return b
 
@@ -258,21 +295,6 @@ def dialog(judul, pesan, ya=None):
     else:
         baris.add_widget(tombol("OK", p.dismiss))
     p.open()
-
-def gambar_kotak(w, dicentang):
-    s = dp(30)
-    x, y = w.right - s - dp(16), w.center_y - s / 2
-    w.canvas.after.clear()
-    with w.canvas.after:
-        if dicentang:
-            Color(1, 1, 1, 1)
-            Rectangle(pos=(x, y), size=(s, s))
-            Color(.05, .5, .2, 1)
-            Line(points=[x + s * .18, y + s * .52, x + s * .42, y + s * .26,
-                         x + s * .82, y + s * .74], width=dp(2.5))
-        else:
-            Color(1, 1, 1, 1)
-            Line(rectangle=(x, y, s, s), width=dp(1.5))
 
 def dialog_nama(awal, lanjut):
     isi = BoxLayout(orientation="vertical", spacing=dp(8), padding=dp(8))
@@ -375,24 +397,29 @@ class PspApp(App):
             pass
         self.pilih_tujuan = False
         self.terpilih = {}
-        akar = BoxLayout(orientation="vertical")
-        atas = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(4))
+        Window.clearcolor = (.055, .065, .09, 1)
+        akar = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
+        akar.add_widget(teks("[b]Folder to ISO[/b]", markup=True, font_size=sp(20),
+                             size_hint_y=None, height=dp(36)))
+        atas = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
         atas.add_widget(tombol("Kembali", self.kembali))
         atas.add_widget(tombol("Memori HP", lambda: self.buka(BASE)))
         atas.add_widget(tombol("SD Card", self.sd))
         akar.add_widget(atas)
-        self.lokasi = teks("", size_hint_y=None, height=dp(48))
+        self.lokasi = teks("", size_hint_y=None, height=dp(28), font_size=sp(12),
+                           color=(.55, .6, .7, 1), shorten=True, shorten_from="left")
         akar.add_widget(self.lokasi)
         self.gulir = ScrollView(do_scroll_x=False, scroll_distance=dp(12))
-        self.daftar = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
+        self.daftar = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
         self.daftar.bind(minimum_height=self.daftar.setter("height"))
         self.gulir.add_widget(self.daftar)
         akar.add_widget(self.gulir)
-        self.status = teks("", size_hint_y=None, height=dp(72))
+        self.status = teks("", size_hint_y=None, height=dp(52), font_size=sp(13),
+                           color=(.7, .74, .82, 1))
         akar.add_widget(self.status)
-        bawah = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(4))
+        bawah = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
         self.btn_tujuan = tombol("Ubah tujuan", self.ubah_tujuan)
-        self.btn_buat = tombol("Buat ISO (0)", self.buat, (.12, .45, .2, 1))
+        self.btn_buat = tombol("Buat ISO (0)", self.buat, HIJAU)
         bawah.add_widget(self.btn_tujuan)
         bawah.add_widget(self.btn_buat)
         akar.add_widget(bawah)
@@ -438,28 +465,23 @@ class PspApp(App):
         self.gulir.scroll_y = 1
 
     def baris(self, x, n):
-        label, warna, tinggi = n, (.15, .16, .17, 1), dp(56)
+        label, warna, tinggi, centang = escape_markup(n), KARTU, dp(52), None
         if not self.pilih_tujuan and adalah_game(x):
             g = info_game(x)
-            dipilih = x in self.terpilih
-            label = (g["judul"]
-                     + f"\n{g['id']}  |  {ukuran(g['byte'])}  |  {n}")
-            warna = (.1, .55, .25, 1) if dipilih else (.12, .3, .16, 1)
-            tinggi = dp(92)
-        b = tombol(label, lambda: self.pilih(x), warna, size_hint_y=None,
-                   height=tinggi, halign="left", valign="middle",
-                   shorten=True, shorten_from="right", split_str=" ")
-        b.shorten = "\n" not in label
-        kotak = not self.pilih_tujuan and "\n" in label
-        kanan = dp(72) if kotak else dp(24)
-        b.padding = (dp(12), 0)
-        b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - kanan, v[1])))
-        if kotak:
-            # teks tetap di kiri supaya tidak menabrak kotak centang
-            b.halign = "left"
-            b.bind(size=lambda w, v: setattr(w, "padding", (dp(12), 0, dp(60), 0)),
-                   pos=lambda w, v: gambar_kotak(w, x in self.terpilih))
-            b.bind(size=lambda w, v: gambar_kotak(w, x in self.terpilih))
+            centang = x in self.terpilih
+            label = (f"[b]{escape_markup(g['judul'])}[/b]\n[size={int(sp(12))}]"
+                     f"[color=8c96aa]{escape_markup(g['id'])}  •  {ukuran(g['byte'])}[/color][/size]")
+            warna = PILIH if centang else KARTU
+            tinggi = dp(72)
+        b = tombol(label, lambda: self.pilih(x), warna, markup=True,
+                   size_hint_y=None, height=tinggi, halign="left", valign="middle")
+        b.centang = centang
+        kanan = dp(16) if centang is None else dp(52)
+        b.padding = (dp(16), dp(4), kanan, dp(4))
+        if centang is None:
+            b.shorten = True
+            b.shorten_from = "right"
+        b.bind(size=lambda w, v: setattr(w, "text_size", v))
         return b
 
     def pilih(self, p):
